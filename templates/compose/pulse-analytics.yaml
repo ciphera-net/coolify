@@ -1,0 +1,138 @@
+# documentation: https://docs.ciphera.net/pulse/self-hosting/install
+# slogan: Web analytics without cookies, from Ciphera. Self-host it to keep your visitors' data on your own server.
+# category: analytics
+# tags: analytics,web analytics,privacy,cookieless,google analytics alternative,clickhouse
+# logo: svgs/pulse-analytics.svg
+# port: 8000
+
+services:
+  pulse:
+    image: ghcr.io/ciphera-net/pulse-ce:1.0.0
+    environment:
+      - SERVICE_URL_PULSE_8000
+      - PUBLIC_URL=${SERVICE_URL_PULSE}
+      - SECRET_KEY=${SERVICE_PASSWORD_64_SECRETKEY}
+      - SETUP_CODE=${SERVICE_PASSWORD_SETUPCODE}
+      - DATABASE_URL=postgres://pulse:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/pulse?sslmode=disable
+      - REDIS_URL=redis://:${SERVICE_PASSWORD_VALKEY}@redis:6379/0
+      - CLICKHOUSE_ADDR=clickhouse:9000
+      - CLICKHOUSE_USERNAME=pulse
+      - CLICKHOUSE_PASSWORD=${SERVICE_PASSWORD_CLICKHOUSE}
+      - LIGHTHOUSE_RUNNER_URL=http://pulse-runner:8086
+      - LIGHTHOUSE_RUNNER_TOKEN=${SERVICE_PASSWORD_64_LIGHTHOUSE}
+      - PICTURE_RUNNER_URL=http://pulse-runner-picture:8086
+      - PICTURE_RUNNER_TOKEN=${SERVICE_PASSWORD_64_PICTURE}
+      - PULSE_TELEMETRY=${PULSE_TELEMETRY:-on}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  postgres:
+    image: postgres:16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
+    environment:
+      - POSTGRES_USER=pulse
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=pulse
+    volumes:
+      - pulse-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  clickhouse:
+    image: ghcr.io/ciphera-net/pulse-ce-clickhouse:1.0.0
+    environment:
+      - CLICKHOUSE_USER=pulse
+      - CLICKHOUSE_PASSWORD=${SERVICE_PASSWORD_CLICKHOUSE}
+    volumes:
+      - pulse-clickhouse-data:/var/lib/clickhouse
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping | grep -q Ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  # Valkey 8 keeps the visitor day keys in memory only: no snapshot, no append-only file, no volume. Every service of
+  # this stack shares one network here, the browser runners included, so Valkey takes a password.
+  redis:
+    image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--hide-user-data-from-log", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--requirepass", "${SERVICE_PASSWORD_VALKEY}"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-a", "${SERVICE_PASSWORD_VALKEY}", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  # Headless Chrome for the page pictures and the install check. Every request goes through the runner's own proxy,
+  # which refuses any address that is not public.
+  pulse-runner:
+    image: ghcr.io/ciphera-net/pulse-ce-runner:1.0.0
+    environment:
+      - RUNNER_MODE=lighthouse
+      - LIGHTHOUSE_RUNNER_TOKEN=${SERVICE_PASSWORD_64_LIGHTHOUSE}
+      - RUNNER_EGRESS_PROXY=on
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8086/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  pulse-runner-picture:
+    image: ghcr.io/ciphera-net/pulse-ce-runner:1.0.0
+    environment:
+      - RUNNER_MODE=picture
+      - PICTURE_RUNNER_TOKEN=${SERVICE_PASSWORD_64_PICTURE}
+      - RUNNER_EGRESS_PROXY=on
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8086/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
