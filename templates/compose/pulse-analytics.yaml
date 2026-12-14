@@ -7,12 +7,12 @@
 
 services:
   pulse:
-    image: ghcr.io/ciphera-net/pulse-ce:1.0.0
+    image: ghcr.io/ciphera-net/pulse-ce:1.0.1
     environment:
       - SERVICE_URL_PULSE_8000
       - PUBLIC_URL=${SERVICE_URL_PULSE}
       - SECRET_KEY=${SERVICE_PASSWORD_64_SECRETKEY}
-      - SETUP_CODE=${SERVICE_PASSWORD_SETUPCODE}
+      - SETUP_CODE=${SETUP_CODE:-}
       - DATABASE_URL=postgres://pulse:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/pulse?sslmode=disable
       - REDIS_URL=redis://:${SERVICE_PASSWORD_VALKEY}@redis:6379/0
       - CLICKHOUSE_ADDR=clickhouse:9000
@@ -62,7 +62,7 @@ services:
         max-file: "5"
 
   clickhouse:
-    image: ghcr.io/ciphera-net/pulse-ce-clickhouse:1.0.0
+    image: ghcr.io/ciphera-net/pulse-ce-clickhouse:1.0.1
     environment:
       - CLICKHOUSE_USER=pulse
       - CLICKHOUSE_PASSWORD=${SERVICE_PASSWORD_CLICKHOUSE}
@@ -102,7 +102,7 @@ services:
   # Headless Chrome for the page pictures and the install check. Every request goes through the runner's own proxy,
   # which refuses any address that is not public.
   pulse-runner:
-    image: ghcr.io/ciphera-net/pulse-ce-runner:1.0.0
+    image: ghcr.io/ciphera-net/pulse-ce-runner:1.0.1
     environment:
       - RUNNER_MODE=lighthouse
       - LIGHTHOUSE_RUNNER_TOKEN=${SERVICE_PASSWORD_64_LIGHTHOUSE}
@@ -120,7 +120,7 @@ services:
         max-file: "5"
 
   pulse-runner-picture:
-    image: ghcr.io/ciphera-net/pulse-ce-runner:1.0.0
+    image: ghcr.io/ciphera-net/pulse-ce-runner:1.0.1
     environment:
       - RUNNER_MODE=picture
       - PICTURE_RUNNER_TOKEN=${SERVICE_PASSWORD_64_PICTURE}
